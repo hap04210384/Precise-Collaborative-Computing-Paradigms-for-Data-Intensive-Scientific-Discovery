@@ -15,7 +15,7 @@ TransSet='chess.txt'; SupportThreshold=0.95;
 %TransSet='T40I10D100K.txt'; SupportThreshold=0.025;
 %TransSet='kosarak.txt'; SupportThreshold=0.0024;
 
-ItemStrIndex='ItemIndex.txt';
+
 [MaxItemID,MinItemID,TransNum,TransLengthMean,TransLengthMax,TransLengthMin]=GetTransSetSize(TransSet);%以扫描的方式获取事务集轮廓
 
 Support1D=zeros(1,MaxItemID);%扫描事务集生成1维支持度
@@ -175,14 +175,14 @@ for i=1:TransSetDimensionReduced
 end
 CPUTime=toc;
 
-[ItemID,ItemCode,ItemStr] = textread(ItemStrIndex,'%s %s %s');
+
 for i=1:MaximalPopulationSize  %解码
     TransLength=0;
     for j=1:TransSetDimensionReduced
         if MaximalPopulation(i).chromosome(j)~=0
             TransLength=TransLength+1;
             MaximalPopulation(i).ItemSets(TransLength)=Support1DReducedItemIndex(j);
-            MaximalPopulation(i).ItemSetsStr(TransLength)=ItemStr(Support1DReducedItemIndex(j));
+
         end
     end
     MaximalPopulation(i).times=round(MaximalPopulation(i).support*TransNum);
@@ -202,7 +202,7 @@ OutputResult=sprintf('ThinkStation-Matlab-Result-%s-%f.txt',TransSet,SupportThre
 OutputResultHandle=fopen(OutputResult,'w');
 
 fprintf(OutputResultHandle,'TransSet: "%s"\n',TransSet);
-fprintf(OutputResultHandle,'ItemStrIndex: "%s"\n',ItemStrIndex);
+
 
 fprintf(OutputResultHandle,'\n');
 fprintf(OutputResultHandle,'MinItemID: %d\n',MinItemID);
@@ -248,15 +248,7 @@ for i=1:MaximalPopulationSize
             fprintf(OutputResultHandle,'%d',MaximalPopulation(i).ItemSets(j));
         end
     end
-    fprintf(OutputResultHandle,' }     support: %f     times: %d     { ',MaximalPopulation(i).support,MaximalPopulation(i).times);
-    for j=1:MaximalPopulation(i).number
-        if j<MaximalPopulation(i).number
-            fprintf(OutputResultHandle,'%s,   ',MaximalPopulation(i).ItemSetsStr{1,j});
-        else
-            fprintf(OutputResultHandle,'%s',MaximalPopulation(i).ItemSetsStr{1,j});
-        end 
-    end
-    fprintf(OutputResultHandle,' }\n');
+    fprintf(OutputResultHandle,' }     support: %f     times: %d\n',MaximalPopulation(i).support,MaximalPopulation(i).times);
 end
 fclose(OutputResultHandle);
 

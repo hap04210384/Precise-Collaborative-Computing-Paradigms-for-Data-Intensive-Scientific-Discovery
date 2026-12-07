@@ -87,7 +87,7 @@ are selected by editing the variables at the top of the script.
    (the file contains one active line and commented lines for all ten
    datasets).
 4. Run the executable from a folder whose parent directory contains
-   `TransactionSets\<dataset>.txt` and `ItemIndex.txt`; the reduced
+   `TransactionSets\<dataset>.txt`; the reduced
    transaction file and the result file are written next to them.
 
 ### Bitmap ablation (bitmap-ablation/)

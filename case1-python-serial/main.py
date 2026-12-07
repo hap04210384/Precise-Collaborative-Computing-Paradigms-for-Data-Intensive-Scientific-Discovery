@@ -11,7 +11,7 @@ class MFI:
         self.progress = 0
         self.times = 0.0
         self.ItemSets = []
-        self.ItemSetsStr = []
+
         self.root = 0
 
 # 全局变量
@@ -142,7 +142,7 @@ def main():
     # TransSet = "T40I10D100K.txt"; SupportThreshold = 0.025
     # TransSet = "kosarak.txt"; SupportThreshold = 0.0024
     
-    ItemStrIndex = "ItemIndex.txt"
+
     
     # 生成结果文件名
     OutputResult = f"python-{TransSet}-{SupportThreshold}=Result.txt"
@@ -335,34 +335,17 @@ def main():
             MaximalPopulation[MaximalPopulationSize] = MaximalPopulationMat[i][j]
             MaximalPopulationSize += 1
     
-    # 解码项集
-    ItemID = [0] * (MaxItemID + 1)
-    ItemCode = [''] * (MaxItemID + 1)
-    ItemStr = [''] * (MaxItemID + 1)
-    
-    with open(ItemStrIndex, 'r') as infile4:
-        for i in range(1, MaxItemID + 1):
-            try:
-                parts = infile4.readline().strip().split()
-                if len(parts) >= 3:
-                    ItemID[i] = int(parts[0])
-                    ItemCode[i] = parts[1]
-                    ItemStr[i] = parts[2]
-            except:
-                pass
+
     
     for i in range(MaximalPopulationSize):
         TransLength = 0
         MaximalPopulation[i].ItemSets = [0] * (TransSetDimensionReduced + 1)
-        MaximalPopulation[i].ItemSetsStr = [''] * (TransSetDimensionReduced + 1)
+
         
         for j in range(1, TransSetDimensionReduced + 1):
             if MaximalPopulation[i].chromosome[j] != 0:
                 TransLength += 1
-                item_idx = Support1DReducedItemIndex[j]
-                MaximalPopulation[i].ItemSets[TransLength] = item_idx
-                if item_idx < len(ItemStr):
-                    MaximalPopulation[i].ItemSetsStr[TransLength] = ItemStr[item_idx]
+                MaximalPopulation[i].ItemSets[TransLength] = Support1DReducedItemIndex[j]
         
         MaximalPopulation[i].times = int(MaximalPopulation[i].support * TransNum + 0.5)
     
@@ -375,7 +358,7 @@ def main():
     # 生成结果文件
     with open(OutputResult, 'w') as outfile2:
         outfile2.write(f"TransSet: {TransSet}\n")
-        outfile2.write(f"ItemStrIndex: {ItemStrIndex}\n\n")
+
         
         outfile2.write(f"MinItemID: {MinItemID}\n")
         outfile2.write(f"MaxItemID: {MaxItemID}\n")
@@ -417,20 +400,14 @@ def main():
                     outfile2.write(f"{item_val} ")
                 else:
                     outfile2.write(f"{item_val}")
-            outfile2.write(f" }}     support: {MaximalPopulation[i].support}     times: {int(MaximalPopulation[i].times)}     {{ ")
-            for j in range(1, MaximalPopulation[i].number + 1):
-                if j < MaximalPopulation[i].number:
-                    outfile2.write(f"{MaximalPopulation[i].ItemSetsStr[j]},   ")
-                else:
-                    outfile2.write(f"{MaximalPopulation[i].ItemSetsStr[j]}")
-            outfile2.write(" }\n")
+            outfile2.write(f" }}     support: {MaximalPopulation[i].support}     times: {int(MaximalPopulation[i].times)}\n")
         
         outfile2.write("\n")
     
     # 控制台输出结果
     print("\n//======以结果文件格式打印输出======\n")
     print(f"TransSet: {TransSet}")
-    print(f"ItemStrIndex: {ItemStrIndex}\n")
+
     
     print(f"MinItemID: {MinItemID}")
     print(f"MaxItemID: {MaxItemID}")
@@ -472,13 +449,7 @@ def main():
                 print(f"{item_val} ", end="")
             else:
                 print(f"{item_val}", end="")
-        print(f" }}     support: {MaximalPopulation[i].support}     times: {int(MaximalPopulation[i].times)}     {{ ", end="")
-        for j in range(1, MaximalPopulation[i].number + 1):
-            if j < MaximalPopulation[i].number:
-                print(f"{MaximalPopulation[i].ItemSetsStr[j]},   ", end="")
-            else:
-                print(f"{MaximalPopulation[i].ItemSetsStr[j]}", end="")
-        print(" }")
+        print(f" }}     support: {MaximalPopulation[i].support}     times: {int(MaximalPopulation[i].times)}")
     
     print()
     return 0

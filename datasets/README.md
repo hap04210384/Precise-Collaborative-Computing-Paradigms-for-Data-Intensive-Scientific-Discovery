@@ -23,5 +23,4 @@ space-separated integer item IDs.
 The C/CUDA cases expect the datasets in a folder named `TransactionSets`
 located one level above the working directory used at runtime (see the
 per-case notes in the main README); Case 1 (Python) and Case 2 (MATLAB)
-expect them in the working directory. `ItemIndex.txt` (item-id to name
-mapping) is shipped inside each case folder.
+expect them in the working directory.

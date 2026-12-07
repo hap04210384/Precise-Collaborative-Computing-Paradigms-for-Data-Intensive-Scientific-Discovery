@@ -15,7 +15,7 @@ class MFI:
         self.progress = 0
         self.times = 0.0
         self.ItemSets = []
-        self.ItemSetsStr = []
+
         self.root = 0
 
 MaximalPopulationMat = []
@@ -135,7 +135,7 @@ def main():
     else:
         TransSet = "chess.txt"; SupportThreshold = 0.95
 
-    ItemStrIndex = "ItemIndex.txt"
+
     OutputResult = f"bitmap-python-{TransSet}-{SupportThreshold}=Result.txt"
 
     GetTransSetSize(TransSet)
@@ -271,32 +271,15 @@ def main():
             MaximalPopulation[MaximalPopulationSize] = MaximalPopulationMat[i][j]
             MaximalPopulationSize += 1
 
-    # decode + sort + output (same as original)
-    ItemID = [0] * (MaxItemID + 1)
-    ItemCode = [''] * (MaxItemID + 1)
-    ItemStr = [''] * (MaxItemID + 1)
-    with open(ItemStrIndex, 'r') as infile4:
-        for i in range(1, MaxItemID + 1):
-            try:
-                parts = infile4.readline().strip().split()
-                if len(parts) >= 3:
-                    ItemID[i] = int(parts[0])
-                    ItemCode[i] = parts[1]
-                    ItemStr[i] = parts[2]
-            except Exception:
-                pass
 
     for i in range(MaximalPopulationSize):
         MaximalPopulation[i].ItemSets = [0] * (TransSetDimensionReduced + 1)
-        MaximalPopulation[i].ItemSetsStr = [''] * (TransSetDimensionReduced + 1)
+
         TransLength = 0
         for j in range(1, TransSetDimensionReduced + 1):
             if MaximalPopulation[i].chromosome[j] != 0:
                 TransLength += 1
-                item_idx = Support1DReducedItemIndex[j]
-                MaximalPopulation[i].ItemSets[TransLength] = item_idx
-                if item_idx < len(ItemStr):
-                    MaximalPopulation[i].ItemSetsStr[TransLength] = ItemStr[item_idx]
+                MaximalPopulation[i].ItemSets[TransLength] = Support1DReducedItemIndex[j]
         MaximalPopulation[i].times = int(MaximalPopulation[i].support * TransNum + 0.5)
 
     for i in range(MaximalPopulationSize - 1):
@@ -306,7 +289,7 @@ def main():
 
     with open(OutputResult, 'w') as outfile2:
         outfile2.write(f"TransSet: {TransSet}\n")
-        outfile2.write(f"ItemStrIndex: {ItemStrIndex}\n\n")
+
         outfile2.write(f"MinItemID: {MinItemID}\nMaxItemID: {MaxItemID}\nTransNum: {TransNum}\n")
         outfile2.write(f"TransSetDimension: {TransSetDimension}\n")
         outfile2.write(f"SupportThreshold: {SupportThreshold}\n\n")

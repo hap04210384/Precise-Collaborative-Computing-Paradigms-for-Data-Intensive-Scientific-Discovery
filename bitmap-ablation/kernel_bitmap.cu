@@ -27,7 +27,7 @@ struct MFI
     int progress;
     double times;
     int* ItemSets;
-    string* ItemSetsStr;
+
     int root;
 };
 
@@ -557,7 +557,7 @@ int main()
     
     //=====================================================================================================================================================
 
-    CString ItemStrIndex = _T("..\\ItemIndex.txt");
+
     //=====================================================================================================================================================
     CString OutputResult;//生成结果文件
     OutputResult.Format(_T("%s-%f=Result.txt"), TransSet, SupportThreshold);
@@ -872,22 +872,12 @@ int main()
     MaximalPopulationSize = MFIsStackTop[0];
     MaximalPopulation = MFIsStack;
     //=====================================================================================================================================================
-    int* ItemID = new int[MaxItemID + 1]; //解码
-    string* ItemCode = new string[MaxItemID + 1];
-    string* ItemStr = new string[MaxItemID + 1];
-    ifstream infile4(ItemStrIndex);
-    for (int i = 1; i <= MaxItemID; i++)
-    {
-        infile4 >> ItemID[i];
-        infile4 >> ItemCode[i];
-        infile4 >> ItemStr[i];
-    }
-    infile4.close();
+
     for (int i = 0; i < MaximalPopulationSize; i++)
     {
         int TransLength = 0;
         MaximalPopulation[i].ItemSets = new int[TransSetDimensionReduced + 1];
-        MaximalPopulation[i].ItemSetsStr = new string[TransSetDimensionReduced + 1];
+
         for (int j = 1; j <= TransSetDimensionReduced; j++)
         {
             if (MaximalPopulation[i].chromosome[j] != 0)
@@ -895,7 +885,7 @@ int main()
                 TransLength++;
 
                 MaximalPopulation[i].ItemSets[TransLength] = Support1DReducedItemIndex[j];
-                MaximalPopulation[i].ItemSetsStr[TransLength] = ItemStr[Support1DReducedItemIndex[j]];
+
             }
         }
         MaximalPopulation[i].times = int(MaximalPopulation[i].support * TransNum + 0.5);
@@ -923,7 +913,7 @@ int main()
     ofstream outfile2(OutputResult); //生成结果文件
 
     outfile2 << "TransSet: " << CStringA(TransSet) << endl;
-    outfile2 << "ItemStrIndex: " << CStringA(ItemStrIndex) << endl << endl;
+    outfile2 << endl;
 
     outfile2 << "MinItemID: " << MinItemID << endl;
     outfile2 << "MaxItemID: " << MaxItemID << endl;
@@ -978,21 +968,14 @@ int main()
         }
         if (nutlet > 0) outfile2 << " nutletList";
         outfile2 << " }";
-        outfile2 << "     support: " << MaximalPopulation[i].support << "     times : " << MaximalPopulation[i].times << "     { ";
-        for (int j = 1; j <= MaximalPopulation[i].number; j++)
-        {
-            if (j < MaximalPopulation[i].number) outfile2 << MaximalPopulation[i].ItemSetsStr[j] << ",   ";
-            else outfile2 << MaximalPopulation[i].ItemSetsStr[j];
-
-        }
-        outfile2 << " }" << endl;
+        outfile2 << "     support: " << MaximalPopulation[i].support << "     times : " << MaximalPopulation[i].times << endl;
     }
     outfile2 << endl;
     outfile2.close();
     //=====================================================================================================================================================
     cout << endl << "//======以结果文件格式打印输出======" << endl << endl;
     cout << "TransSet: " << CStringA(TransSet) << endl;
-    cout << "ItemStrIndex: " << CStringA(ItemStrIndex) << endl << endl;
+    cout << endl;
 
     cout << "MinItemID: " << MinItemID << endl;
     cout << "MaxItemID: " << MaxItemID << endl;
@@ -1047,14 +1030,7 @@ int main()
         }
         if (nutlet > 0) cout << " nutletList";
         cout << " }";
-        cout << "     support: " << MaximalPopulation[i].support << "     times : " << MaximalPopulation[i].times << "     { ";
-        for (int j = 1; j <= MaximalPopulation[i].number; j++)
-        {
-            if (j < MaximalPopulation[i].number) cout << MaximalPopulation[i].ItemSetsStr[j] << ",   ";
-            else cout << MaximalPopulation[i].ItemSetsStr[j];
-
-        }
-        cout << " }" << endl;
+        cout << "     support: " << MaximalPopulation[i].support << "     times : " << MaximalPopulation[i].times << endl;
     }
     cout << endl;
     //system("pause");
