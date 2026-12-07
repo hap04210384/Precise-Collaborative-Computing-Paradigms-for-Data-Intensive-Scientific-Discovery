@@ -1,0 +1,11 @@
+# build artifacts
+*.exe
+*.obj
+*.ilk
+*.pdb
+x64/
+.vs/
+__pycache__/
+# generated runtime files
+TransSetReduced.txt
+*Result.txt
