@@ -30,7 +30,6 @@ end
 GroupSize=0;
 MaximalGroup(1)=NewOne;
 if FrequentNum==NewOne.number
-    NewOne.chromosome
     GroupSize=GroupSize+1;
 else
     for i=NewOne.progress+1:Support1DReducedLength

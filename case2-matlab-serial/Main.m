@@ -24,6 +24,9 @@ TransSetHandle=fopen(TransSet,'r');
 while~feof(TransSetHandle)
     line=fgetl(TransSetHandle);
     NumList=str2num(line); 
+    if~ischar(line),continue,end
+    if isempty(NumList),continue,end
+
     LineLength=numel(NumList);
     for i=1:LineLength
         if MinItemID==0
@@ -41,6 +44,7 @@ while~feof(TransSetHandle)
     end
     FirstScanTransSet=FirstScanTransSet+1;
 end
+fclose(TransSetHandle);
 
 TransSetDimensionReduced=0;%获取Support1DReduced长度，支持度归一化，
 for i=1:MaxItemID    
@@ -90,6 +94,9 @@ TransLengthMeanReduced=0;
 while~feof(TransSetHandle)
     line=fgetl(TransSetHandle);
     NumList=str2num(line);
+    if~ischar(line),continue,end
+    if isempty(NumList),continue,end
+
     LineLength=numel(NumList);  
     WriteTimes=0;
     for i=1:LineLength         
@@ -134,8 +141,11 @@ TransSetReducedHandle=fopen(TransSetReduced,'r');
 ThirdScanTransSet=0;
 while~feof(TransSetReducedHandle)
     ThirdScanTransSet=ThirdScanTransSet+1;
-    line=fgetl(TransSetHandle);
+    line=fgetl(TransSetReducedHandle);
     NumList=str2num(line);
+    if~ischar(line),continue,end
+    if isempty(NumList),continue,end
+
     LineLength=numel(NumList); 
     for i=1:LineLength
         TransSetReducedRAM(ThirdScanTransSet,i)=NumList(i);

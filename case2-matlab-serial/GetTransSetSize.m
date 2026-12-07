@@ -10,7 +10,9 @@ TransLengthMean=0;
 Prescan=0;
 while~feof(OpenFile)%判断是否为文件末尾
     line=fgetl(OpenFile);
+    if~ischar(line),continue,end
     NumList=str2num(line);
+    if isempty(NumList),continue,end
     LineLength=numel(NumList);
     for i=1:LineLength  
         if NumList(i)<MinItemID
