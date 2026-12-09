@@ -1,0 +1,17 @@
+# build artifacts
+*.exe
+*.exp
+*.lib
+*.obj
+*.pdb
+*.ilk
+x64/
+Debug/
+Release/
+*.sln
+
+# run outputs
+*Result.txt
+ml_log.txt
+*.asv
+__pycache__/

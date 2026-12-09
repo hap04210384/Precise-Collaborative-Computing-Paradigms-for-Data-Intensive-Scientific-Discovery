@@ -1,0 +1,82 @@
+{
+ "chess.txt": {
+  "nodesNum": 182894,
+  "dim_red": 32,
+  "num_red": 3196,
+  "mfi": 2692,
+  "items": 24298,
+  "pre": 0.132
+ },
+ "connect.txt": {
+  "nodesNum": 321871,
+  "dim_red": 26,
+  "num_red": 67557,
+  "mfi": 567,
+  "items": 6583,
+  "pre": 0.978
+ },
+ "mushroom.txt": {
+  "nodesNum": 98575,
+  "dim_red": 47,
+  "num_red": 8124,
+  "mfi": 321,
+  "items": 1978,
+  "pre": 0.151
+ },
+ "T10I4D100K.txt": {
+  "nodesNum": 385,
+  "dim_red": 375,
+  "num_red": 99933,
+  "mfi": 370,
+  "items": 378,
+  "pre": 0.774
+ },
+ "retail.txt": {
+  "nodesNum": 5282,
+  "dim_red": 1603,
+  "num_red": 85803,
+  "mfi": 2498,
+  "items": 5342,
+  "pre": 0.852
+ },
+ "pumsb_star.txt": {
+  "nodesNum": 217787,
+  "dim_red": 58,
+  "num_red": 49046,
+  "mfi": 228,
+  "items": 1729,
+  "pre": 1.056
+ },
+ "pumsb.txt": {
+  "nodesNum": 908024,
+  "dim_red": 31,
+  "num_red": 49046,
+  "mfi": 7944,
+  "items": 79229,
+  "pre": 1.065
+ },
+ "T40I10D100K.txt": {
+  "nodesNum": 6539,
+  "dim_red": 682,
+  "num_red": 100000,
+  "mfi": 4947,
+  "items": 11094,
+  "pre": 2.229
+ },
+ "kosarak.txt": {
+  "nodesNum": 7856,
+  "dim_red": 388,
+  "num_red": 937604,
+  "mfi": 1097,
+  "items": 4276,
+  "pre": 4.848
+ },
+ "accidents.txt": {
+  "nodesNum": 245488,
+  "dim_red": 34,
+  "num_red": 340183,
+  "mfi": 4107,
+  "items": 38105,
+  "pre": 4.423
+ }
+}

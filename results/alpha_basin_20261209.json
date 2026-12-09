@@ -1,0 +1,47 @@
+{
+ "experiment": "Forced cooperation-rate basin (Fig. 5 redo), bitmap C6, accidents @ 0.27, single runs x3 reps",
+ "date": "2026-12-09",
+ "unit": "seconds (totalCPUTime = preprocessing + mining)",
+ "MFI_expected": 4107,
+ "runs": {
+  "0.1": [
+   10.934,
+   11.479,
+   11.694
+  ],
+  "0.3": [
+   11.577,
+   11.505,
+   11.447
+  ],
+  "0.5": [
+   10.282,
+   10.448,
+   10.362
+  ],
+  "0.7": [
+   10.47,
+   10.262,
+   10.167
+  ],
+  "0.9": [
+   9.818,
+   10.061,
+   9.898
+  ],
+  "1.0": [
+   8.974,
+   8.865,
+   9.23
+  ]
+ },
+ "finding": "Minimum at the boundary alpha=100% (GPU-exclusive); contrasts with the diffset generation whose basin had an interior minimum at alpha=50% (old Fig.5, 14.80s vs calibrated 50.93%).",
+ "means": {
+  "0.1": 11.369,
+  "0.3": 11.509666666666666,
+  "0.5": 10.363999999999999,
+  "0.7": 10.299666666666667,
+  "0.9": 9.925666666666666,
+  "1.0": 9.023000000000001
+ }
+}

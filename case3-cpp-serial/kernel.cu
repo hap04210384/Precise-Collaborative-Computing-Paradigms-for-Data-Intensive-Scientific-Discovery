@@ -1,0 +1,681 @@
+﻿
+#include "cuda_runtime.h"
+#include "device_launch_parameters.h"
+#include <stdio.h>
+#include <cmath>
+#include <cstring>
+//=====================================================================================================================================================
+inline int popcnt64(unsigned long long x)
+{
+    x = x - ((x >> 1) & 0x5555555555555555ULL);
+    x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);
+    x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0FULL;
+    return (int)((x * 0x0101010101010101ULL) >> 56);
+}
+#include <atlstr.h>
+#include <string>
+#include <iostream>
+#include <fstream>
+#include <omp.h>
+
+#include <ppl.h>
+#include <windows.h>  
+using namespace Concurrency;
+
+using namespace std;
+const int MaxPossibleTransLength = 100000;
+struct MFI
+{
+    int* chromosome;
+
+    int number;
+    double support;
+    int progress;
+    double times;
+    int* ItemSets;
+
+    int root;
+};
+
+MFI** MaximalPopulationMat;
+int MaximalPopulationSize = 0;
+MFI* MaximalPopulation;
+
+int MaxItemID, MinItemID, TransLengthMax, TransLengthMin; double TransLengthMean;
+int** TransSetReducedRAM; double SupportThreshold; int TransSetDimensionReduced; int TransNum; int TransNumReduced;
+int** TransSetReducedRAM_Binary;
+double* Support1DReduced;
+
+int* nodesNumList;
+
+//==================== bitmap (vertical bitset) version ====================
+// g_Bitmap64[j*BitmapWords + w] bit t == 1  <=>  reduced transaction t contains item j
+unsigned long long* g_Bitmap = nullptr;
+int BitmapWords = 0;
+int MinCount = 0;
+void BuildBitmap()
+{
+    BitmapWords = (TransNumReduced + 63) / 64;
+    g_Bitmap = new unsigned long long[(size_t)(TransSetDimensionReduced + 1) * BitmapWords]();
+    for (int t = 0; t < TransNumReduced; t++)
+    {
+        int w = t >> 6;
+        unsigned long long m = 1ULL << (t & 63);
+        for (int k = 1; k <= TransSetReducedRAM[t][0]; k++)
+        {
+            int j = TransSetReducedRAM[t][k];
+            g_Bitmap[(size_t)j * BitmapWords + w] |= m;
+        }
+    }
+}
+//===========================================================================
+//=====================================================================================================================================================
+// 根据计算能力获取每个SM的CUDA核心数
+int getCoresPerSM(int major, int minor)
+{
+    switch (major)
+    {
+    case 2: return (minor == 0) ? 32 : 48; // Fermi
+    case 3: return 192; // Kepler
+    case 5: return 128; // Maxwell
+    case 6: return 128; // Pascal
+    case 7: return 64;  // Volta
+    case 8: return 128;  // Ampere
+    case 9: return 128; // Ada Lovelace
+    case 10: return 192; // Blackwell (示例，需以NVIDIA官方数据为准)
+    default: return -1; // 未知架构
+    }
+}
+//=====================================================================================================================================================
+void GetCPUCoreInfo(int& physicalCores, int& logicalCores) {
+    // 1. 初始化参数
+    physicalCores = 0;
+    logicalCores = 0;
+
+    // 2. 获取逻辑核心数（超线程数）
+    SYSTEM_INFO sysInfo{};
+    GetSystemInfo(&sysInfo);
+    logicalCores = sysInfo.dwNumberOfProcessors;
+
+    // 3. 获取物理核心数（简化版逻辑）
+    DWORD bufferSize = 0;
+    // 先调用获取所需缓冲区大小
+    GetLogicalProcessorInformation(NULL, &bufferSize);
+    // 分配缓冲区内存（简单数组，无需复杂类型）
+    char* buffer = new char[bufferSize];
+    // 获取处理器信息
+    GetLogicalProcessorInformation((SYSTEM_LOGICAL_PROCESSOR_INFORMATION*)buffer, &bufferSize);
+
+    // 4. 遍历统计物理核心数
+    SYSTEM_LOGICAL_PROCESSOR_INFORMATION* info = (SYSTEM_LOGICAL_PROCESSOR_INFORMATION*)buffer;
+    DWORD infoCount = bufferSize / sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION);
+    for (DWORD i = 0; i < infoCount; i++) {
+        if (info[i].Relationship == RelationProcessorCore) {
+            physicalCores++;
+        }
+    }
+
+    // 5. 释放内存，避免泄漏
+    delete[] buffer;
+}
+//=====================================================================================================================================================
+void GetTransSetSize(CString TransSet)
+{
+    MaxItemID = 0;
+    MinItemID = INT_MAX;
+    TransNum = 0;
+    TransLengthMax = 0;
+    TransLengthMin = INT_MAX;
+    TransLengthMean = 0;
+
+    ifstream infile(TransSet);
+    string line_string;
+    int* transaction = new int[MaxPossibleTransLength];
+    while (std::getline(infile, line_string))
+    {
+        transaction[0] = 0;
+        bool is_new = true;
+        for (int i = 0; line_string[i] != '\0'; i++)
+        {
+            if (line_string[i] != ' ')
+            {
+                if (is_new)
+                {
+                    transaction[0]++;
+                    transaction[transaction[0]] = int(line_string[i]) - 48;
+                    is_new = false;
+                }
+                else
+                {
+                    transaction[transaction[0]] = transaction[transaction[0]] * 10 + static_cast<int>(line_string[i] - 48);
+                }
+            }
+            else
+            {
+                is_new = true;
+            }
+        }
+
+        //cout << TransactionsNum + 1 << "th: " << transaction[0] << ": ";
+        for (int i = 1; i <= transaction[0]; i++)
+        {
+            if (transaction[i] < MinItemID) MinItemID = transaction[i];
+            if (transaction[i] > MaxItemID) MaxItemID = transaction[i];
+
+            //cout << transaction[i] << " ";
+        }
+        //cout << endl;
+
+        if (transaction[0] < TransLengthMin) TransLengthMin = transaction[0];
+        if (transaction[0] > TransLengthMax) TransLengthMax = transaction[0];
+        TransLengthMean = TransLengthMean + transaction[0];
+        TransNum++;
+    }
+    infile.close();
+
+    if (MinItemID == 0) MaxItemID = MaxItemID + 1;
+    if (TransNum > 0) TransLengthMean = TransLengthMean / TransNum;
+    cout << endl << "TransNum:" << TransNum << endl;
+    delete[] transaction;
+}
+
+void getSupportCounts(MFI NewOne, const unsigned long long* mask, int* SupportCounts)
+{
+    // mask: AND of the bitmaps of all items in NewOne (passed down recursively)
+    SupportCounts[0] = 0;
+    for (int i = 1; i <= TransSetDimensionReduced; i++)
+    {
+        const unsigned long long* bi = g_Bitmap + (size_t)i * BitmapWords;
+        int cnt = 0;
+        for (int w = 0; w < BitmapWords; w++) cnt += popcnt64(mask[w] & bi[w]);
+        SupportCounts[i] = cnt;
+        if (cnt / (double)TransNum >= SupportThreshold) SupportCounts[0]++;
+    }
+}
+
+void ExpandingOperation(MFI NewOne, const unsigned long long* mask)
+{
+    nodesNumList[0]++;
+    nodesNumList[NewOne.root]++;
+
+    int* SupportCounts = new int[TransSetDimensionReduced + 1];
+    getSupportCounts(NewOne, mask, SupportCounts);
+
+    if (SupportCounts[0] == NewOne.number)
+    {
+        MaximalPopulationMat[NewOne.root][0].number++;
+        MaximalPopulationMat[NewOne.root][MaximalPopulationMat[NewOne.root][0].number] = NewOne;
+
+        MaximalPopulationSize++;
+    }
+    else
+    {
+        //for (int i = NewOne.progress + 1; i <= TransSetDimensionReduced; i++)//Big-endian mode
+        for (int i = 0; i <= NewOne.progress - 1; i++)//little-endian mode
+        {
+            if ((SupportCounts[i] / (double)TransNum >= SupportThreshold) && (NewOne.chromosome[i] == 0))
+            {
+                MFI SuperOne = NewOne;
+                SuperOne.chromosome = new int[TransSetDimensionReduced + 1];
+                memcpy(SuperOne.chromosome, NewOne.chromosome, (TransSetDimensionReduced + 1) * sizeof(int));
+                SuperOne.chromosome[i] = 1;
+                SuperOne.number = SuperOne.number + 1;
+                SuperOne.support = SupportCounts[i] / (double)TransNum;
+                SuperOne.progress = i;
+
+                unsigned long long* childMask = new unsigned long long[BitmapWords];
+                const unsigned long long* bi = g_Bitmap + (size_t)i * BitmapWords;
+                for (int w = 0; w < BitmapWords; w++) childMask[w] = mask[w] & bi[w];
+                ExpandingOperation(SuperOne, childMask);
+                delete[] childMask;
+            }
+        }
+        delete[] NewOne.chromosome;
+    }
+    delete[] SupportCounts;
+}
+//=====================================================================================================================================================
+int main()
+{
+    int deviceCount;
+    cudaGetDeviceCount(&deviceCount);//获取与显示显卡信息
+    for (int i = 0; i < deviceCount; ++i)
+    {
+        cudaDeviceProp deviceProp;
+        cudaGetDeviceProperties(&deviceProp, i);
+        cout << "GPU " << i << ": " << deviceProp.name << endl;
+        cout << "  multiProcessorCount： " << deviceProp.multiProcessorCount << endl;
+        cout << "  maxThreadsPerMultiProcessor： " << deviceProp.maxThreadsPerMultiProcessor << endl;
+        cout << "  warpSize： " << deviceProp.warpSize << endl;
+        cout << "  maxThreadsPerBlock： " << deviceProp.maxThreadsPerBlock << endl << endl;
+
+        cout << "设备 " << i << ": " << deviceProp.name << endl;
+        cout << "  计算能力: " << deviceProp.major << "." << deviceProp.minor << endl;
+        cout << "  多处理器数量: " << deviceProp.multiProcessorCount << endl;
+
+        int coresPerSM = getCoresPerSM(deviceProp.major, deviceProp.minor);
+        if (coresPerSM == -1) {
+            cout << "  未知架构，无法计算CUDA核心数" << endl;
+        }
+        else {
+            int totalCores = coresPerSM * deviceProp.multiProcessorCount;
+            cout << "  每个SM的CUDA核心数: " << coresPerSM << endl;
+            cout << "  总CUDA核心数: " << totalCores << endl;
+        }
+        cout << endl;
+    }
+    int CPUphysicalCores, CPUlogicalCores;
+    GetCPUCoreInfo(CPUphysicalCores, CPUlogicalCores);
+    cout << "CPU: 物理核心数：" << CPUphysicalCores << ", 逻辑核心数（超线程数）：" << CPUlogicalCores << endl;
+    cout << "=====================================================================================================" << endl;
+
+    clock_t tic, toc;
+    tic = clock();
+    double CPUTimePre;
+    double CPUTime;
+
+    // bitmap-redo: dataset and threshold come from the command line:
+    //   OWE_case3_bitmap.exe "..\TransactionSets\chess.txt" 0.95
+    CString TransSet;
+    if (__argc > 2) { TransSet = CString(__argv[1]); SupportThreshold = atof(__argv[2]); }
+    else { TransSet = _T("..\\TransactionSets\\chess.txt"); SupportThreshold = 0.95; }
+
+
+
+    //=====================================================================================================================================================
+    CString OutputResult;//生成结果文件
+    OutputResult.Format(_T("%s-%f=Result.txt"), TransSet, SupportThreshold);
+    //=====================================================================================================================================================
+    GetTransSetSize(TransSet);//以扫描的方式获取事务集轮廓
+    //=====================================================================================================================================================
+    double* Support1D = new double[MaxItemID + 1];//扫描事务集生成1维支持度
+    for (int i = 0; i <= MaxItemID; i++) Support1D[i] = 0;
+
+    ifstream infile(TransSet);
+    string line_string;
+    int* transaction = new int[TransLengthMax + 1];
+    while (getline(infile, line_string))
+    {
+        transaction[0] = 0;
+        bool is_new = true;
+        for (int i = 0; line_string[i] != '\0'; i++)
+        {
+            if (line_string[i] != ' ')
+            {
+                if (is_new)
+                {
+                    transaction[0]++;
+                    transaction[transaction[0]] = int(line_string[i]) - 48;
+                    is_new = false;
+                }
+                else
+                {
+                    transaction[transaction[0]] = transaction[transaction[0]] * 10 + static_cast<int>(line_string[i] - 48);
+                }
+            }
+            else
+            {
+                is_new = true;
+            }
+        }
+
+        for (int i = 1; i <= transaction[0]; i++)
+        {
+            if (MinItemID == 0) transaction[i]++;
+            bool IsRepeat = false;
+            for (int j = 1; j <= i - 1; j++) if (transaction[i] == transaction[j]) IsRepeat = true;
+            if (!IsRepeat) Support1D[transaction[i]]++;
+        }
+    }
+    infile.close();
+
+    cout << "Support1D: ";
+    for (int i = 0; i <= MaxItemID; i++) cout << Support1D[i] << " ";
+    cout << endl;
+    //=====================================================================================================================================================
+    TransSetDimensionReduced = 0;//获取Support1DReduced长度，支持度归一化，
+    for (int i = 0; i <= MaxItemID; i++)
+    {
+        Support1D[i] = Support1D[i] / TransNum;
+        if (Support1D[i] >= SupportThreshold) TransSetDimensionReduced++;
+    }
+    if (TransSetDimensionReduced == 0)
+    {
+        cout << endl << "TransSetDimensionReduced == 0, no result!" << endl;
+        return 0;
+    }
+    cout << "TransSetDimensionReduced: " << TransSetDimensionReduced;
+    //=====================================================================================================================================================
+    Support1DReduced = new double[TransSetDimensionReduced + 1];//生成精简1项集 
+    int* Support1DReducedItemIndex = new int[TransSetDimensionReduced + 1];
+    for (int i = 0; i <= TransSetDimensionReduced; i++)
+    {
+        Support1DReduced[i] = 0;
+        Support1DReducedItemIndex[i] = 0;
+    }
+    double* Support1DReducedItemIndexReverse = new double[MaxItemID + 1];
+    for (int i = 0; i <= MaxItemID; i++) Support1DReducedItemIndexReverse[i] = 0;
+    int j = 0;
+    double ItemSupportMin = 1;
+    double ItemSupportMax = 0;
+    int TransSetDimension = 0;
+    for (int i = 1; i <= MaxItemID; i++)
+    {
+        if (Support1D[i] >= SupportThreshold)
+        {
+            j++;
+            Support1DReduced[j] = Support1D[i];
+            Support1DReducedItemIndex[j] = i;
+            Support1DReducedItemIndexReverse[i] = j;
+        }
+        if (Support1D[i] < ItemSupportMin && Support1D[i] > 0) ItemSupportMin = Support1D[i];
+        if (Support1D[i] > ItemSupportMax) ItemSupportMax = Support1D[i];
+        if (Support1D[i] > 0) TransSetDimension++;
+    }
+    cout << endl << "Support1DReduced: ";
+    for (int i = 0; i <= TransSetDimensionReduced; i++) cout << Support1DReduced[i] << " ";
+    cout << endl << "Support1DReducedItemIndex: ";
+    for (int i = 0; i <= TransSetDimensionReduced; i++) cout << Support1DReducedItemIndex[i] << " ";
+    cout << endl << "Support1DReducedItemIndexReverse: ";
+    for (int i = 0; i <= MaxItemID; i++) cout << Support1DReducedItemIndexReverse[i] << " ";
+    //=====================================================================================================================================================
+    CString TransSetReduced = _T("..\\TransSetReduced.txt");//扫描事务集生成精简事务集文件，使用新ItemID
+    ofstream outfile(TransSetReduced);
+    ifstream infile2(TransSet);
+    TransNumReduced = 0;
+    int TransLengthMaxReduced = 0;
+    int TransLengthMinReduced = INT_MAX;
+    double TransLengthMeanReduced = 0;
+
+    while (getline(infile2, line_string))
+    {
+        transaction[0] = 0;
+        bool is_new = true;
+        for (int i = 0; line_string[i] != '\0'; i++)
+        {
+            if (line_string[i] != ' ')
+            {
+                if (is_new)
+                {
+                    transaction[0]++;
+                    transaction[transaction[0]] = int(line_string[i]) - 48;
+                    is_new = false;
+                }
+                else
+                {
+                    transaction[transaction[0]] = transaction[transaction[0]] * 10 + static_cast<int>(line_string[i] - 48);
+                }
+            }
+            else
+            {
+                is_new = true;
+            }
+        }
+        int WriteTimes = 0;
+        for (int i = 1; i <= transaction[0]; i++)
+        {
+            if (MinItemID == 0) transaction[i]++;
+            int IsRepeat = 0;
+            for (int j = 1; j <= i - 1; j++)
+            {
+                if (transaction[i] == transaction[j]) IsRepeat = 1;
+            }
+            if ((Support1D[transaction[i]] >= SupportThreshold) && (IsRepeat == 0))
+            {
+                outfile << Support1DReducedItemIndexReverse[transaction[i]];
+                if (i < transaction[0]) outfile << " ";
+                WriteTimes = WriteTimes + 1;
+                TransLengthMeanReduced = TransLengthMeanReduced + 1;
+            }
+        }
+        if (WriteTimes > 0)
+        {
+            outfile << endl;
+            TransNumReduced = TransNumReduced + 1;
+        }
+        if ((WriteTimes < TransLengthMinReduced) && (WriteTimes > 0)) TransLengthMinReduced = WriteTimes;
+        if (WriteTimes > TransLengthMaxReduced) TransLengthMaxReduced = WriteTimes;
+    }
+    TransLengthMeanReduced = TransLengthMeanReduced / TransNumReduced;
+    double TransSetSizeReductionRate = TransNumReduced * TransLengthMeanReduced / TransNum / TransLengthMean;
+    double DimensionReductionRate = double(TransSetDimensionReduced) / TransSetDimension;
+
+    infile2.close();
+    outfile.close();
+    //=====================================================================================================================================================
+    TransSetReducedRAM = new int* [TransNumReduced + 1];//扫描精简事务集生成内存矩阵，
+    ifstream infile3(TransSetReduced);
+    cout << endl << endl;
+    int TransSetTh = 0;
+    while (getline(infile3, line_string))
+    {
+        transaction[0] = 0;
+        bool is_new = true;
+        for (int i = 0; line_string[i] != '\0'; i++)
+        {
+            if (line_string[i] != ' ')
+            {
+                if (is_new)
+                {
+                    transaction[0]++;
+                    transaction[transaction[0]] = int(line_string[i]) - 48;
+                    is_new = false;
+                }
+                else
+                {
+                    transaction[transaction[0]] = transaction[transaction[0]] * 10 + static_cast<int>(line_string[i] - 48);
+                }
+            }
+            else
+            {
+                is_new = true;
+            }
+        }
+
+        TransSetReducedRAM[TransSetTh] = new int[TransSetDimensionReduced + 1];
+        for (int i = 0; i < TransSetDimensionReduced + 1; i++) TransSetReducedRAM[TransSetTh][i] = 0;
+        //cout << TransSetTh + 1 << "th: " << transaction[0] << ": ";
+        for (int i = 0; i <= transaction[0]; i++)
+        {
+            TransSetReducedRAM[TransSetTh][i] = transaction[i];
+            //cout << TransSetReducedRAM[TransSetTh][i]<<" ";
+        }
+        //cout << endl;
+        TransSetTh++;
+    }
+    infile3.close();
+
+    cout << endl;
+    cout << "TransNumReduced: " << TransNumReduced << endl;
+    cout << "TransSetDimensionReduced: " << TransSetDimensionReduced << endl;
+    cout << "TransLengthMaxReduced: " << TransLengthMaxReduced << endl;
+    cout << "TransLengthMinReduced: " << TransLengthMinReduced << endl;
+    cout << "TransLengthMeanReduced: " << TransLengthMeanReduced << endl << endl;
+
+    delete[] transaction;
+    BuildBitmap();// build vertical bitmaps; counted as preprocessing (one-time data-structure setup)
+    //=====================================================================================================================================================
+    toc = clock();
+    CPUTimePre = (double)(toc - tic) / CLOCKS_PER_SEC;
+    //=====================================================================================================================================================
+    MaximalPopulation = new MFI[TransNumReduced + 1];
+    MaximalPopulationMat = new MFI * [TransSetDimensionReduced + 1];
+    nodesNumList = new int[TransSetDimensionReduced + 1];
+    for (int i = 0; i <= TransSetDimensionReduced; i++) nodesNumList[i] = 0;
+
+    MinCount = (int)ceil(SupportThreshold * TransNum);
+    cout << "MFIs:" << endl;
+    tic = clock();
+
+    for (int i = 1; i <= TransSetDimensionReduced; i++)//正文
+    {
+        MFI NewOne;
+        NewOne.chromosome = new int[TransSetDimensionReduced + 1];
+        memset(NewOne.chromosome, 0, (TransSetDimensionReduced + 1) * sizeof(int));
+        NewOne.chromosome[0] = 1;
+        NewOne.chromosome[i] = 1;
+        NewOne.number = 1;
+        NewOne.support = Support1DReduced[i];
+        NewOne.progress = i;
+        NewOne.root = i;
+
+        MaximalPopulationMat[i] = new MFI[TransNumReduced + 1];
+        MaximalPopulationMat[i][0].number = 0;
+
+        ExpandingOperation(NewOne, g_Bitmap + (size_t)i * BitmapWords);
+    }
+
+    toc = clock();
+    CPUTime = (double)(toc - tic) / CLOCKS_PER_SEC;
+
+    //=====================================================================================================================================================
+    MaximalPopulationSize = 0;
+    for (int i = 1; i <= TransSetDimensionReduced; i++)//二维MFI整理到一维
+    {
+        if (MaximalPopulationMat[i][0].number == 0) continue;
+        for (int j = 1; j <= MaximalPopulationMat[i][0].number; j++)
+        {
+            MaximalPopulation[MaximalPopulationSize] = MaximalPopulationMat[i][j];
+            MaximalPopulationSize++;
+        }
+    }
+    //=====================================================================================================================================================
+
+    for (int i = 0; i < MaximalPopulationSize; i++)
+    {
+        int TransLength = 0;
+        MaximalPopulation[i].ItemSets = new int[TransSetDimensionReduced + 1];
+
+        for (int j = 1; j <= TransSetDimensionReduced; j++)
+        {
+            if (MaximalPopulation[i].chromosome[j] != 0)
+            {
+                TransLength++;
+
+                MaximalPopulation[i].ItemSets[TransLength] = Support1DReducedItemIndex[j];
+
+            }
+        }
+        MaximalPopulation[i].times = int(MaximalPopulation[i].support * TransNum + 0.5);
+    }
+    for (int i = 0; i < MaximalPopulationSize - 1; i++) //sorting by support//按support排序
+    {
+        for (int j = 0; j < MaximalPopulationSize - i; j++)
+        {
+            if (MaximalPopulation[j].support < MaximalPopulation[j + 1].support)
+            {
+                MFI ExOne = MaximalPopulation[j];
+                MaximalPopulation[j] = MaximalPopulation[j + 1];
+                MaximalPopulation[j + 1] = ExOne;
+            }
+        }
+    }
+
+    //=====================================================================================================================================================
+    ofstream outfile2(OutputResult); //生成结果文件
+
+    outfile2 << "TransSet: " << CStringA(TransSet) << endl;
+    outfile2 << endl;
+
+    outfile2 << "MinItemID: " << MinItemID << endl;
+    outfile2 << "MaxItemID: " << MaxItemID << endl;
+    outfile2 << "TransNum: " << TransNum << endl;
+    outfile2 << "TransSetDimension: " << TransSetDimension << endl;
+    outfile2 << "TransLengthMin: " << TransLengthMin << endl;
+    outfile2 << "TransLengthMax: " << TransLengthMax << endl;
+    outfile2 << "TransLengthMean: " << TransLengthMean << endl;
+    outfile2 << "MinItemSupport: " << ItemSupportMin << endl;
+    outfile2 << "MaxItemSupport: " << ItemSupportMax << endl;
+    outfile2 << endl;
+
+    outfile2 << "SupportThreshold: " << SupportThreshold << endl;
+
+    outfile2 << endl;
+    outfile2 << "TransNumReduced: " << TransNumReduced << endl;
+    outfile2 << "TransSetDimensionReduced: " << TransSetDimensionReduced << endl;
+    outfile2 << "TransLengthMinReduced: " << TransLengthMinReduced << endl;
+    outfile2 << "TransLengthMaxReduced: " << TransLengthMaxReduced << endl;
+    outfile2 << "TransLengthMeanReduced: " << TransLengthMeanReduced << endl;
+    outfile2 << "TransSetSizeReductionRate: " << TransSetSizeReductionRate << endl;
+    outfile2 << "DimensionReductionRate: " << DimensionReductionRate << endl;
+    outfile2 << "TransSetReduced: " << CStringA(TransSetReduced) << endl;
+    outfile2 << "nodesNum: " << nodesNumList[0] << "   ==>>（ "; for (int i = 1; i < TransSetDimensionReduced; i++) outfile2 << nodesNumList[i] << "  "; outfile2 << nodesNumList[TransSetDimensionReduced] << " ）" << endl;
+
+    outfile2 << endl;
+    outfile2 << "MaximalPopulationSize: " << MaximalPopulationSize << endl;
+    outfile2 << "OutputResult: " << CStringA(OutputResult) << endl;
+    outfile2 << "CPUTimePre: " << CPUTimePre << "s" << endl;
+    outfile2 << "CPUTime: " << CPUTime << "s" << endl;
+    outfile2 << endl;
+    outfile2 << endl;
+
+
+    for (int i = 0; i < MaximalPopulationSize; i++)
+    {
+        outfile2 << i + 1 << ": " << MaximalPopulation[i].number << " { ";
+        for (int j = 1; j <= MaximalPopulation[i].number; j++)
+        {
+            if (MinItemID == 0) MaximalPopulation[i].ItemSets[j] = MaximalPopulation[i].ItemSets[j] - 1;
+            if (j < MaximalPopulation[i].number) outfile2 << MaximalPopulation[i].ItemSets[j] << " ";
+            else outfile2 << MaximalPopulation[i].ItemSets[j];
+        }
+        outfile2 << " }     support: " << MaximalPopulation[i].support << "     times: " << MaximalPopulation[i].times << endl;
+    }
+    outfile2 << endl;
+
+    outfile2.close();
+    //=====================================================================================================================================================
+    cout << endl << "//======以结果文件格式打印输出======" << endl << endl;
+    cout << "TransSet: " << CStringA(TransSet) << endl;
+    cout << endl;
+
+    cout << "MinItemID: " << MinItemID << endl;
+    cout << "MaxItemID: " << MaxItemID << endl;
+    cout << "TransNum: " << TransNum << endl;
+    cout << "TransSetDimension: " << TransSetDimension << endl;
+    cout << "TransLengthMin: " << TransLengthMin << endl;
+    cout << "TransLengthMax: " << TransLengthMax << endl;
+    cout << "TransLengthMean: " << TransLengthMean << endl;
+    cout << "MinItemSupport: " << ItemSupportMin << endl;
+    cout << "MaxItemSupport: " << ItemSupportMax << endl;
+    cout << endl;
+
+    cout << "SupportThreshold: " << SupportThreshold << endl;
+
+    cout << endl;
+    cout << "TransNumReduced: " << TransNumReduced << endl;
+    cout << "TransSetDimensionReduced: " << TransSetDimensionReduced << endl;
+    cout << "TransLengthMinReduced: " << TransLengthMinReduced << endl;
+    cout << "TransLengthMaxReduced: " << TransLengthMaxReduced << endl;
+    cout << "TransLengthMeanReduced: " << TransLengthMeanReduced << endl;
+    cout << "TransSetSizeReductionRate: " << TransSetSizeReductionRate << endl;
+    cout << "DimensionReductionRate: " << DimensionReductionRate << endl;
+    cout << "TransSetReduced: " << CStringA(TransSetReduced) << endl;
+    cout << "nodesNum: " << nodesNumList[0] << "   ==>>（ "; for (int i = 1; i < TransSetDimensionReduced; i++) cout << nodesNumList[i] << "  "; cout << nodesNumList[TransSetDimensionReduced] << " ）" << endl;
+
+    cout << endl;
+    cout << "MaximalPopulationSize: " << MaximalPopulationSize << endl;
+    cout << "OutputResult: " << CStringA(OutputResult) << endl;
+    cout << "CPUTimePre: " << CPUTimePre << "s" << endl;
+    cout << "CPUTime: " << CPUTime << "s" << endl;
+    cout << endl;
+    cout << endl;
+
+    for (int i = 0; i < MaximalPopulationSize; i++)
+    {
+        cout << i + 1 << ": " << MaximalPopulation[i].number << " { ";
+        for (int j = 1; j <= MaximalPopulation[i].number; j++)
+        {
+            if (MinItemID == 0) MaximalPopulation[i].ItemSets[j] = MaximalPopulation[i].ItemSets[j] - 1;
+            if (j < MaximalPopulation[i].number) cout << MaximalPopulation[i].ItemSets[j] << " ";
+            else cout << MaximalPopulation[i].ItemSets[j];
+        }
+        cout << " }     support: " << MaximalPopulation[i].support << "     times: " << MaximalPopulation[i].times << endl;
+    }
+    cout << endl;
+    //system("pause");
+    //=====================================================================================================================================================
+    return 0;
+}
+
+
